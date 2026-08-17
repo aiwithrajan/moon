@@ -1,0 +1,22 @@
+{
+  "name": "lunara",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lunara — private eligibility passes on Midnight. Level 1 Compact contract for Rise In New Moon to Full.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "compile": "compact compile contracts/lunara.compact contracts/managed/lunara",
+    "compile:check": "compact compile contracts/lunara.compact contracts/managed/lunara && node --check contracts/managed/lunara/contract/index.js"
+  },
+  "keywords": [
+    "midnight",
+    "compact",
+    "zero-knowledge",
+    "privacy",
+    "lunara"
+  ],
+  "license": "Apache-2.0"
+}
