@@ -1,0 +1,93 @@
+// Lunara Pass — Level 1 Compact contract
+//
+// Privacy boundary:
+//   PRIVATE  secret key, exact attribute (age, income band, membership score)
+//   PUBLIC   eligibility threshold, pass count, spent nullifiers, holder commitments
+//
+// A holder proves "my private attribute meets the public bar" without ever
+// writing the attribute to the ledger. Nullifiers stop the same secret from
+// minting twice. Holder commitments let the same person later prove they
+// own a pass (Level 2+) without doxxing their wallet.
+
+pragma language_version 0.23;
+
+import CompactStandardLibrary;
+
+export enum PassState {
+  VACANT,
+  ISSUED
+}
+
+// Public bar. Default: 18, so this Level 1 deploy is an adult-eligibility pass.
+// Later phases can deploy sibling contracts with other bars (income, tenure, GPA).
+export ledger threshold: Uint<32>;
+
+// How many valid passes have been minted. Safe to publish; says nothing about who.
+export ledger passCount: Counter;
+
+// Spent nullifiers. Revealed by design so the network can reject double-mints.
+export ledger spentNullifiers: Map<Bytes<32>, Boolean>;
+
+// Last issued pass (Level 1 keeps a single "current pass" window like hello-world,
+// plus a growing nullifier map so history cannot be replayed).
+export ledger passState: PassState;
+export ledger holder: Bytes<32>;
+
+witness localSecretKey(): Bytes<32>;
+
+constructor() {
+  threshold = 18;
+  passState = PassState.VACANT;
+}
+
+// Domain-separated holder id. Never store the secret; only this hash.
+circuit holderId(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([
+    pad(32, "lunara:holder:v1"),
+    sk
+  ]);
+}
+
+// Domain-separated nullifier. Different prefix from holderId so the two
+// public values cannot be correlated back to the same preimage by reuse.
+circuit nullifier(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([
+    pad(32, "lunara:null:v1"),
+    sk
+  ]);
+}
+
+// Mint a pass by proving the private attribute meets the public threshold.
+// The attribute is a circuit parameter (private by default) and is NEVER
+// assigned to the ledger.
+export circuit mintPass(attribute: Uint<32>): [] {
+  assert(attribute >= threshold, "Attribute does not meet the public threshold");
+
+  const sk = localSecretKey();
+  const nul = nullifier(sk);
+  const hid = holderId(sk);
+
+  assert(!spentNullifiers.member(disclose(nul)), "This secret already minted a pass");
+
+  spentNullifiers.insert(disclose(nul), disclose(true));
+  holder = disclose(hid);
+  passState = PassState.ISSUED;
+  passCount.increment(1);
+}
+
+// Prove you are the current holder without revealing the secret key.
+export circuit proveHolder(): [] {
+  assert(passState == PassState.ISSUED, "No pass has been issued yet");
+  const hid = holderId(localSecretKey());
+  assert(holder == hid, "Not the current pass holder");
+}
+
+// Holder can clear the visible pass slot. The nullifier stays spent, so the
+// same secret cannot mint again. Sequence for later "re-issue" rounds lives
+// in Level 3+.
+export circuit retirePass(): [] {
+  assert(passState == PassState.ISSUED, "No pass to retire");
+  const hid = holderId(localSecretKey());
+  assert(holder == hid, "Not the current pass holder");
+  passState = PassState.VACANT;
+}
